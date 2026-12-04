@@ -140,6 +140,7 @@
   const WANTED = {
     AppOnly: (category) => category === 'app_bundle',
     AppAndCaches: (category) => category === 'app_bundle' || category === 'caches',
+    ResetApp: (category) => category !== 'app_bundle',
     Everything: () => true,
   };
 
@@ -351,12 +352,36 @@
 
   // ---- command handlers -------------------------------------------------------
 
+  /** Fictional macOS squircle SVG icons for the demo apps. */
+  const DEMO_ICONS = {
+    [PIXEL]: ['#7c3aed', '#ec4899', '<rect x="18" y="18" width="16" height="16" rx="4" fill="#fff" opacity=".95"/><rect x="38" y="18" width="16" height="16" rx="4" fill="#fff" opacity=".6"/><rect x="18" y="38" width="16" height="16" rx="4" fill="#fff" opacity=".6"/><circle cx="46" cy="46" r="8" fill="#fde047"/>'],
+    'io.notely.mac': ['#f59e0b', '#f97316', '<rect x="20" y="16" width="32" height="40" rx="5" fill="#fff"/><path d="M27 28h18M27 36h18M27 44h11" stroke="#f59e0b" stroke-width="3.5" stroke-linecap="round"/>'],
+    'com.tunebox.player': ['#ec4899', '#e11d48', '<circle cx="31" cy="45" r="7" fill="#fff"/><path d="M38 45V21l14-3v20" stroke="#fff" stroke-width="4.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/><circle cx="48" cy="41" r="6" fill="#fff"/>'],
+    'com.waypoint.navigator': ['#0ea5e9', '#2563eb', '<circle cx="36" cy="36" r="18" stroke="#fff" stroke-width="3.5" fill="none"/><polygon points="36,21 42,36 36,51 30,36" fill="#fff"/>'],
+    'com.clipstack.app': ['#10b981', '#059669', '<rect x="21" y="20" width="30" height="34" rx="5" fill="#fff" opacity=".92"/><rect x="28" y="14" width="16" height="8" rx="3" fill="#d1fae5"/><path d="M28 33h16M28 41h12" stroke="#059669" stroke-width="3.2" stroke-linecap="round"/>'],
+    'com.hexcalc.mac': ['#475569', '#1e293b', '<rect x="19" y="19" width="14" height="14" rx="3.5" fill="#fff"/><rect x="39" y="19" width="14" height="14" rx="3.5" fill="#38bdf8"/><rect x="19" y="39" width="14" height="14" rx="3.5" fill="#94a3b8"/><rect x="39" y="39" width="14" height="14" rx="3.5" fill="#f97316"/>'],
+    'app.gridline.desktop': ['#6366f1', '#4338ca', '<path d="M20 28h32M20 44h32M28 20v32M44 20v32" stroke="#fff" stroke-width="3.5" stroke-linecap="round" opacity=".92"/>'],
+    'com.apple.Safari': ['#38bdf8', '#2563eb', '<circle cx="36" cy="36" r="21" fill="#fff" opacity=".2"/><circle cx="36" cy="36" r="18" stroke="#fff" stroke-width="3" fill="none"/><polygon points="45,27 39,39 27,45 33,33" fill="#ef4444"/><polygon points="27,45 33,33 39,39" fill="#fff"/>'],
+  };
+
+  function makeIconDataUrl(bundleId) {
+    const spec = DEMO_ICONS[bundleId];
+    if (!spec) return null;
+    const [c1, c2, shape] = spec;
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 72 72"><defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="${c1}"/><stop offset="100%" stop-color="${c2}"/></linearGradient></defs><rect x="3" y="3" width="66" height="66" rx="16" fill="url(#g)"/>${shape}</svg>`;
+    return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  }
+
   function listApps() {
     const current = apps.slice();
-    // Sizes arrive a moment after the list, as they do in the app.
+    // Sizes and icons arrive a moment after the list, as they do in the app.
     setTimeout(() => {
-      for (const a of current) emit('app-sizes', { path: a.path, size: SIZE[a.bundle_id] });
-    }, 300);
+      for (const a of current) {
+        emit('app-sizes', { path: a.path, size: SIZE[a.bundle_id] });
+        const data_url = makeIconDataUrl(a.bundle_id);
+        if (data_url) emit('app-icon', { path: a.path, data_url });
+      }
+    }, 220);
     return apps.map((a) => ({ ...clone(a), size: null }));
   }
 
@@ -501,7 +526,8 @@
       settings = clone(next);
       return clone(settings);
     },
-    scan_cleaner: () => {
+    scan_cleaner: async () => {
+      await sleep(320);
       const categories = cleanCategories.map((c) => ({ ...clone(c), size: sum(c.entries.map((e) => e.size ?? 0)) }));
       return {
         categories,
@@ -511,7 +537,8 @@
     },
     plan_clean: ({ selected }) => planClean(selected),
     clean: (args) => cleanRun(args),
-    scan_leftovers: () => {
+    scan_leftovers: async () => {
+      await sleep(420);
       const groups = withGroupSizes(clone(leftoverGroups));
       return { groups, inaccessible: [], total_size: sum(groups.map((g) => g.size)) };
     },
@@ -552,6 +579,67 @@
       removedApps = removedApps.filter((a) => a.bundle_id !== bundleId);
       return null;
     },
+    disk_usage: () => ({ total: 500_000 * MB, available: 142_000 * MB, used: 358_000 * MB }),
+    scan_large_files: async ({ minSizeMb = 50 }) => {
+      await sleep(520);
+      const files = [
+        { path: `${HOME}/Downloads/Xcode_16.xip`, name: 'Xcode_16.xip', size: 3_420 * MB, modified: ts('2026-06-12T09:00:00Z'), accessed: ts('2026-06-12T09:00:00Z'), kind: 'installer' },
+        { path: `${HOME}/Movies/ScreenRecording_4K.mov`, name: 'ScreenRecording_4K.mov', size: 1_840 * MB, modified: ts('2026-08-03T14:20:00Z'), accessed: ts('2026-08-03T14:20:00Z'), kind: 'video' },
+        { path: `${HOME}/Downloads/PostgreSQL-17.dmg`, name: 'PostgreSQL-17.dmg', size: 390 * MB, modified: ts('2026-05-19T11:10:00Z'), accessed: ts('2026-05-19T11:10:00Z'), kind: 'installer' },
+        { path: `${HOME}/Documents/backup-2025.tar.gz`, name: 'backup-2025.tar.gz', size: 610 * MB, modified: ts('2025-12-20T08:00:00Z'), accessed: ts('2025-12-20T08:00:00Z'), kind: 'archive' },
+      ].filter((f) => f.size >= minSizeMb * MB);
+      return { root: HOME, min_size: minSizeMb * MB, files, total_size: sum(files.map((f) => f.size)), scanned_files: 1240, skipped: [] };
+    },
+    trash_large_files: ({ paths }) => ({
+      removed: paths.map((p) => ({ original: p, size: 390 * MB, trash_location: `${HOME}/.Trash/${basename(p)}` })),
+      failed: [],
+      warnings: [],
+    }),
+    scan_space_lens: ({ dir }) => {
+      const current = dir ?? HOME;
+      const entries = current === HOME
+        ? [
+            { path: `${HOME}/Movies`, name: 'Movies', size: 18_400 * MB, is_dir: true, can_trash: false, modified: ts('2026-10-01T10:00:00Z') },
+            { path: `${HOME}/Downloads`, name: 'Downloads', size: 6_250 * MB, is_dir: true, can_trash: false, modified: ts('2026-11-04T10:00:00Z') },
+            { path: `${HOME}/Documents`, name: 'Documents', size: 4_120 * MB, is_dir: true, can_trash: false, modified: ts('2026-11-02T10:00:00Z') },
+            { path: `${HOME}/Workspace`, name: 'Workspace', size: 22_800 * MB, is_dir: true, can_trash: true, modified: ts('2026-11-06T10:00:00Z') },
+          ]
+        : [
+            { path: `${current}/Xcode_16.xip`, name: 'Xcode_16.xip', size: 3_420 * MB, is_dir: false, can_trash: true, modified: ts('2026-06-12T09:00:00Z') },
+            { path: `${current}/PostgreSQL-17.dmg`, name: 'PostgreSQL-17.dmg', size: 390 * MB, is_dir: false, can_trash: true, modified: ts('2026-05-19T11:10:00Z') },
+          ];
+      return {
+        dir: current,
+        home: HOME,
+        parent: current === HOME ? null : HOME,
+        total_size: sum(entries.map((e) => e.size)),
+        entries,
+        skipped: [],
+      };
+    },
+    trash_space_entries: ({ paths }) => ({
+      removed: paths.map((p) => ({ original: p, size: 390 * MB, trash_location: `${HOME}/.Trash/${basename(p)}` })),
+      failed: [],
+      warnings: [],
+    }),
+    scan_startup_items: async () => {
+      await sleep(260);
+      return {
+      items: [
+        { id: `${HOME}/Library/LaunchAgents/com.oldapp.updater.plist`, label: 'com.oldapp.updater', path: `${HOME}/Library/LaunchAgents/com.oldapp.updater.plist`, scope: 'user_agent', program: '/Applications/OldApp.app/Contents/MacOS/updater', run_at_load: true, keep_alive: false, disabled: false, loaded: false, pid: null, app_name: null, is_orphan: true, can_toggle: true, can_remove: true },
+        { id: `${HOME}/Library/LaunchAgents/${PIXEL}.updater.plist`, label: `${PIXEL}.updater`, path: `${HOME}/Library/LaunchAgents/${PIXEL}.updater.plist`, scope: 'user_agent', program: `${HOME}/Applications/Pixel Forge.app/Contents/MacOS/updater`, run_at_load: true, keep_alive: true, disabled: false, loaded: true, pid: 4125, app_name: 'Pixel Forge', is_orphan: false, can_toggle: true, can_remove: true },
+        { id: '/Library/LaunchDaemons/com.docker.vmnetd.plist', label: 'com.docker.vmnetd', path: '/Library/LaunchDaemons/com.docker.vmnetd.plist', scope: 'system_daemon', program: '/Library/PrivilegedHelperTools/com.docker.vmnetd', run_at_load: true, keep_alive: true, disabled: false, loaded: true, pid: 612, app_name: null, is_orphan: false, can_toggle: false, can_remove: false },
+      ],
+      running_count: 2,
+      orphan_count: 1,
+    };
+    },
+    set_startup_enabled: ({ enable }) => ({ name: enable ? 'Enable agent' : 'Disable agent', ok: true, detail: 'Updated' }),
+    remove_startup_item: ({ path }) => ({
+      removed: [{ original: path, size: 2048, trash_location: `${HOME}/.Trash/${basename(path)}` }],
+      failed: [],
+      warnings: [],
+    }),
   };
 
   function invoke(command, args = {}) {

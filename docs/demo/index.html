@@ -13,32 +13,111 @@
 <body>
   <div class="app">
     <nav class="sidebar" aria-label="Sections">
-      <h1 class="sidebar-title">Sweeper Kit</h1>
-      <button type="button" class="nav-item" id="nav-uninstaller" data-view="uninstaller" aria-current="page">
-        <span class="nav-glyph" aria-hidden="true">⌫</span>Uninstaller
-      </button>
-      <button type="button" class="nav-item" id="nav-leftovers" data-view="leftovers">
-        <span class="nav-glyph" aria-hidden="true">◌</span>Leftovers
-      </button>
-      <button type="button" class="nav-item" id="nav-cleaner" data-view="cleaner">
-        <svg class="nav-glyph" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-          <path d="M13.5 2.5 8 8"/>
-          <path d="M6.2 7.6 8.4 9.8 6.6 13.2H2.8L2.4 12.6C3.6 11.8 4.4 10.2 4.6 8.9Z"/>
-          <path d="M5.2 10.6 4.6 12.4M7 10.9 6.4 12.7"/>
-        </svg>Cleaner
-      </button>
-      <button type="button" class="nav-item" id="nav-history" data-view="history">
-        <span class="nav-glyph" aria-hidden="true">↺</span>History
-      </button>
-      <button type="button" class="nav-item" id="nav-settings" data-view="settings">
-        <span class="nav-glyph" aria-hidden="true">⚙</span>Settings
-      </button>
+      <div class="drag-region" data-tauri-drag-region aria-hidden="true"></div>
+      <div class="sidebar-brand" data-tauri-drag-region>
+        <span class="brand-dot" aria-hidden="true"></span>
+        <h1 class="sidebar-title">Sweeper Kit</h1>
+      </div>
+
+      <div class="nav-scroll">
+        <div class="nav-section">
+          <button type="button" class="nav-item" id="nav-smart" data-view="smart" aria-current="page">
+            <svg class="nav-glyph" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M8 1.75 9.6 6.4 14.25 8 9.6 9.6 8 14.25 6.4 9.6 1.75 8 6.4 6.4Z"/>
+            </svg>
+            <span class="nav-label">Smart Scan</span>
+          </button>
+        </div>
+
+        <div class="nav-group-label">Cleanup</div>
+        <div class="nav-section">
+          <button type="button" class="nav-item" id="nav-cleaner" data-view="cleaner">
+            <svg class="nav-glyph" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M13.5 2.5 8 8"/>
+              <path d="M6.2 7.6 8.4 9.8 6.6 13.2H2.8L2.4 12.6C3.6 11.8 4.4 10.2 4.6 8.9Z"/>
+              <path d="M5.2 10.6 4.6 12.4M7 10.9 6.4 12.7"/>
+            </svg>
+            <span class="nav-label">Cleaner</span>
+            <span class="nav-pill" id="pill-cleaner" hidden></span>
+          </button>
+          <button type="button" class="nav-item" id="nav-leftovers" data-view="leftovers">
+            <svg class="nav-glyph" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="8" cy="8" r="5.5" stroke-dasharray="2.6 2.2"/>
+              <circle cx="8" cy="8" r="1.6"/>
+            </svg>
+            <span class="nav-label">Leftovers</span>
+            <span class="nav-pill" id="pill-leftovers" hidden></span>
+          </button>
+          <button type="button" class="nav-item" id="nav-large" data-view="large">
+            <svg class="nav-glyph" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M3.5 2.25h6l3 3v8.5a.75.75 0 0 1-.75.75h-8.25a.75.75 0 0 1-.75-.75V3a.75.75 0 0 1 .75-.75Z"/>
+              <path d="M9.5 2.25v3h3"/>
+              <path d="M5.5 9.25h5M5.5 11.5h3.5"/>
+            </svg>
+            <span class="nav-label">Large &amp; Old Files</span>
+            <span class="nav-pill" id="pill-large" hidden></span>
+          </button>
+          <button type="button" class="nav-item" id="nav-space" data-view="space">
+            <svg class="nav-glyph" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="6.25" cy="8.5" r="4"/>
+              <circle cx="11.25" cy="5.5" r="2.5"/>
+              <circle cx="11.25" cy="11.5" r="1.75"/>
+            </svg>
+            <span class="nav-label">Space Lens</span>
+          </button>
+        </div>
+
+        <div class="nav-group-label">Applications</div>
+        <div class="nav-section">
+          <button type="button" class="nav-item" id="nav-uninstaller" data-view="uninstaller">
+            <svg class="nav-glyph" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2.25" y="2.25" width="4.5" height="4.5" rx="1"/>
+              <rect x="9.25" y="2.25" width="4.5" height="4.5" rx="1"/>
+              <rect x="2.25" y="9.25" width="4.5" height="4.5" rx="1"/>
+              <path d="M9.75 9.75 13.5 13.5M13.5 9.75 9.75 13.5"/>
+            </svg>
+            <span class="nav-label">Uninstaller</span>
+            <span class="nav-pill" id="pill-apps" hidden></span>
+          </button>
+          <button type="button" class="nav-item" id="nav-startup" data-view="startup">
+            <svg class="nav-glyph" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M8 2.25v4.5"/>
+              <path d="M4.6 4.1a5.25 5.25 0 1 0 6.8 0"/>
+            </svg>
+            <span class="nav-label">Background Items</span>
+            <span class="nav-pill warn" id="pill-startup" hidden></span>
+          </button>
+        </div>
+
+        <div class="nav-group-label">System</div>
+        <div class="nav-section">
+          <button type="button" class="nav-item" id="nav-history" data-view="history">
+            <svg class="nav-glyph" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2.5 8a5.5 5.5 0 1 0 1.4-3.7L2.5 5.75"/>
+              <path d="M2.5 2.75v3h3"/>
+              <path d="M8 5v3.25l2.25 1.25"/>
+            </svg>
+            <span class="nav-label">History</span>
+          </button>
+          <button type="button" class="nav-item" id="nav-settings" data-view="settings">
+            <svg class="nav-glyph" viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.45" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <circle cx="8" cy="8" r="2.25"/>
+              <path d="M8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.6 3.6l1.05 1.05M11.35 11.35l1.05 1.05M12.4 3.6l-1.05 1.05M4.65 11.35 3.6 12.4"/>
+            </svg>
+            <span class="nav-label">Settings</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="disk-widget" id="disk-widget" aria-label="Disk space" hidden></div>
     </nav>
 
-    <main class="view split" id="view-uninstaller" aria-label="Uninstaller">
+    <main class="view" id="view-smart" aria-label="Smart Scan"></main>
+
+    <main class="view split" id="view-uninstaller" aria-label="Uninstaller" hidden>
       <section class="list-col" aria-label="Applications">
-        <div class="toolbar">
-          <input type="search" id="search" placeholder="Search" aria-label="Search apps by name or bundle identifier" autocomplete="off" spellcheck="false">
+        <div class="toolbar" data-tauri-drag-region>
+          <input type="search" id="search" placeholder="Search apps…" aria-label="Search apps by name or bundle identifier" autocomplete="off" spellcheck="false">
           <label class="sort">
             <span class="sr-only">Sort by</span>
             <select id="sort">
@@ -47,10 +126,13 @@
               <option value="used">Last used</option>
             </select>
           </label>
+          <button type="button" class="btn compact" id="toggle-multi" aria-pressed="false" title="Select multiple apps to uninstall together">Select</button>
         </div>
+        <div class="filter-bar" id="app-filters" role="group" aria-label="Filter applications"></div>
         <div id="fda-banner" class="banner" role="region" aria-label="Full Disk Access" hidden></div>
         <ul id="app-list" class="app-list" role="listbox" aria-label="Installed apps" tabindex="0"></ul>
         <p id="list-empty" class="empty" hidden></p>
+        <div id="batch-bar" class="batch-bar" hidden></div>
       </section>
       <section class="detail" id="detail" aria-label="Details" aria-live="polite"></section>
     </main>
@@ -58,6 +140,12 @@
     <main class="view" id="view-leftovers" aria-label="Leftovers" hidden></main>
 
     <main class="view" id="view-cleaner" aria-label="Cleaner" hidden></main>
+
+    <main class="view" id="view-large" aria-label="Large and Old Files" hidden></main>
+
+    <main class="view" id="view-space" aria-label="Space Lens" hidden></main>
+
+    <main class="view" id="view-startup" aria-label="Background Items" hidden></main>
 
     <main class="view" id="view-history" aria-label="History" hidden></main>
 
