@@ -10,6 +10,7 @@ pub mod cleaner;
 pub mod env;
 mod fsutil;
 pub mod history;
+pub mod icons;
 pub mod log;
 pub mod orphans;
 pub mod path_policy;
@@ -17,6 +18,8 @@ pub mod receipts;
 pub mod remover;
 pub mod rules;
 pub mod scanner;
+pub mod startup;
+pub mod storage;
 pub mod system;
 pub mod uninstall;
 
@@ -38,6 +41,7 @@ pub use cleaner::{
 };
 pub use env::{Env, SELF_BUNDLE_ID};
 pub use history::{RemovedApp, RemovedApps};
+pub use icons::app_icon_data_url;
 pub use log::ActionLog;
 pub use orphans::{Confidence, OrphanFinder, OrphanGroup, OrphanLocation, OrphanRules, OrphanScan};
 pub use path_policy::{PathPolicy, PolicyError, SystemPolicy};
@@ -48,9 +52,17 @@ pub use remover::{
 };
 pub use rules::{Category, Location, MatchKind, RuleSet, RulesError, Scope};
 pub use scanner::{apply_preset, Group, Item, LeftoverScanner, Preset, ScanResult};
+pub use startup::{
+    remove_startup_item, scan_startup_items, set_startup_enabled, StartupItem, StartupScan,
+    StartupScope,
+};
+pub use storage::{
+    scan_large_files, scan_space_lens, trash_user_files, FileKind, LargeFileEntry, LargeFilesScan,
+    ScanProgress, SpaceEntry, SpaceLensScan, UserFilePolicy,
+};
 pub use system::{
-    full_disk_access, is_valid_bundle_id, CommandOutput, CommandRunner, FdaStatus, Processes,
-    RealProcesses, RealRunner, RealSpotlight, RealTrasher, RunningApp, Spotlight, Trasher,
-    FDA_SETTINGS_URL,
+    disk_usage, full_disk_access, is_valid_bundle_id, CommandOutput, CommandRunner, DiskUsage,
+    FdaStatus, Processes, RealProcesses, RealRunner, RealSpotlight, RealTrasher, RunningApp,
+    Spotlight, Trasher, FDA_SETTINGS_URL,
 };
 pub use uninstall::{brew_zap_command, QuitOutcome, StepResult, UninstallReport, Uninstaller};

@@ -10,7 +10,7 @@
           "title": "App caches",
           "paths": ["~/Library/Caches"],
           "each_child": true,
-          "exclude_children": ["Google", "Firefox", "Microsoft Edge", "BraveSoftware", "Arc", "com.apple.Safari", "Homebrew", "pip", "Yarn", "CocoaPods", "go-build", "com.apple.nsurlsessiond"],
+          "exclude_children": ["Google", "Firefox", "Microsoft Edge", "BraveSoftware", "Arc", "com.apple.Safari", "Homebrew", "pip", "uv", "pypoetry", "Yarn", "CocoaPods", "go-build", "JetBrains", "com.apple.nsurlsessiond"],
           "default_checked": true
         }
       ]
@@ -136,6 +136,13 @@
           "default_checked": false
         },
         {
+          "id": "xcode_previews",
+          "title": "Xcode Previews",
+          "app_bundle_id": "com.apple.dt.Xcode",
+          "paths": ["~/Library/Developer/Xcode/UserData/Previews"],
+          "default_checked": true
+        },
+        {
           "id": "coresimulator_caches",
           "title": "Simulator caches",
           "paths": ["~/Library/Developer/CoreSimulator/Caches"],
@@ -166,6 +173,12 @@
           "default_checked": true
         },
         {
+          "id": "bun_cache",
+          "title": "Bun cache",
+          "paths": ["~/.bun/install/cache"],
+          "default_checked": true
+        },
+        {
           "id": "cargo",
           "title": "Cargo registry cache",
           "paths": ["~/.cargo/registry/cache"],
@@ -187,6 +200,45 @@
           "id": "pip",
           "title": "pip cache",
           "paths": ["~/Library/Caches/pip"],
+          "default_checked": true
+        },
+        {
+          "id": "uv",
+          "title": "uv cache",
+          "paths": ["~/Library/Caches/uv"],
+          "default_checked": true
+        },
+        {
+          "id": "poetry",
+          "title": "Poetry cache",
+          "paths": ["~/Library/Caches/pypoetry"],
+          "default_checked": true
+        },
+        {
+          "id": "vscode_cache",
+          "title": "VS Code caches",
+          "app_bundle_id": "com.microsoft.VSCode",
+          "paths": [
+            "~/Library/Application Support/Code/Cache",
+            "~/Library/Application Support/Code/CachedData",
+            "~/Library/Application Support/Code/CachedExtensionVSIXs"
+          ],
+          "default_checked": true
+        },
+        {
+          "id": "cursor_cache",
+          "title": "Cursor caches",
+          "app_bundle_id": "com.todesktop.230313mzl4w4u92",
+          "paths": [
+            "~/Library/Application Support/Cursor/Cache",
+            "~/Library/Application Support/Cursor/CachedData"
+          ],
+          "default_checked": true
+        },
+        {
+          "id": "jetbrains_caches",
+          "title": "JetBrains IDE caches",
+          "paths": ["~/Library/Caches/JetBrains/*"],
           "default_checked": true
         },
         {

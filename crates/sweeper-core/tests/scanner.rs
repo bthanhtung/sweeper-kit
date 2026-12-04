@@ -220,6 +220,11 @@ fn presets_select_expected_categories() {
         checked(&result),
         vec![Category::AppBundle, Category::Caches]
     );
+    apply_preset(&mut result, Preset::ResetApp);
+    assert_eq!(
+        checked(&result),
+        vec![Category::Preferences, Category::Caches]
+    );
     apply_preset(&mut result, Preset::Everything);
     assert_eq!(
         checked(&result).len(),

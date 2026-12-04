@@ -79,6 +79,9 @@ pub enum Preset {
     AppOnly,
     AppAndCaches,
     Everything,
+    /// Keeps the application bundle intact and selects only its support data,
+    /// caches, preferences and logs to reset the app to a fresh state.
+    ResetApp,
 }
 
 /// Re-checks items according to `preset`. Refused, shared and other-copy items
@@ -91,6 +94,7 @@ pub fn apply_preset(result: &mut ScanResult, preset: Preset) {
                 matches!(group.category, Category::AppBundle | Category::Caches)
             }
             Preset::Everything => true,
+            Preset::ResetApp => group.category != Category::AppBundle,
         };
         for item in &mut group.items {
             item.checked = wanted && item.refused.is_none() && !item.shared;

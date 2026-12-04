@@ -340,6 +340,42 @@ pub fn full_disk_access(env: &Env) -> FdaStatus {
     }
 }
 
+/// Storage capacity of the volume holding a given path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DiskUsage {
+    pub total: u64,
+    pub available: u64,
+    pub used: u64,
+}
+
+/// Queries total, available and used bytes on the volume containing `path`.
+#[cfg(unix)]
+pub fn disk_usage(path: &Path) -> Option<DiskUsage> {
+    use std::ffi::CString;
+    use std::os::unix::ffi::OsStrExt;
+
+    let c_path = CString::new(path.as_os_str().as_bytes()).ok()?;
+    let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
+    // Safety: `c_path` is a valid NUL-terminated path and `stat` is writable.
+    if unsafe { libc::statvfs(c_path.as_ptr(), &mut stat) } != 0 {
+        return None;
+    }
+    let block_size = stat.f_frsize as u64;
+    let total = (stat.f_blocks as u64).saturating_mul(block_size);
+    let available = (stat.f_bavail as u64).saturating_mul(block_size);
+    let used = total.saturating_sub(available);
+    Some(DiskUsage {
+        total,
+        available,
+        used,
+    })
+}
+
+#[cfg(not(unix))]
+pub fn disk_usage(_path: &Path) -> Option<DiskUsage> {
+    None
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

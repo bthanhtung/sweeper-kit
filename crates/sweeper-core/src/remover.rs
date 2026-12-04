@@ -243,7 +243,7 @@ impl UndoLog {
         }
     }
 
-    fn append(
+    pub(crate) fn append(
         &self,
         original: &Path,
         trash_location: &Path,
