@@ -2,20 +2,25 @@
 //! `#[tauri::command]` wrappers. Every filesystem decision is made by
 //! `sweeper-core`; nothing here touches files except the settings store.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, RwLock, RwLockReadGuard};
+use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard};
 use std::time::Duration;
 
 use serde::Serialize;
 use sweeper_core::{
-    apply_preset as core_apply_preset, brew_zap_command as core_brew_zap_command, compute_sizes,
-    find_receipts, full_disk_access, restore_admin_entries, team_id, AppCatalog, AppInfo,
-    CacheScanner, CleanPlan, CleanReport, CleanScan, Cleaner, FdaStatus, LeftoverScanner,
-    OrphanFinder, OrphanScan, Preset, Progress, QuitOutcome, Receipt, RemovalMode, RemovalPlan,
-    RemovalReport, RemovedApp, RemovedApps, Remover, RestoreError, RunningApp, ScanResult,
-    StepResult, UndoBatch, UndoEntry, UndoLog, UninstallReport, Uninstaller,
+    app_icon_data_url, apply_preset as core_apply_preset,
+    brew_zap_command as core_brew_zap_command, compute_sizes, disk_usage as core_disk_usage,
+    find_receipts, full_disk_access, remove_startup_item as core_remove_startup_item,
+    restore_admin_entries, scan_large_files as core_scan_large_files,
+    scan_space_lens as core_scan_space_lens, scan_startup_items as core_scan_startup_items,
+    set_startup_enabled as core_set_startup_enabled, team_id, trash_user_files, AppCatalog,
+    AppInfo, CacheScanner, CleanPlan, CleanReport, CleanScan, Cleaner, DiskUsage, FdaStatus,
+    LargeFilesScan, LeftoverScanner, OrphanFinder, OrphanScan, Preset, Progress, QuitOutcome,
+    Receipt, RemovalMode, RemovalPlan, RemovalReport, RemovedApp, RemovedApps, Remover,
+    RestoreError, RunningApp, ScanProgress, ScanResult, SpaceLensScan, StartupScan, StepResult,
+    UndoBatch, UndoEntry, UndoLog, UninstallReport, Uninstaller,
 };
 
 use crate::state::{lock, save_settings as store_settings, AppContext, AppState, Settings};
@@ -39,6 +44,13 @@ const SIZE_BATCH: usize = 8;
 pub struct SizeUpdate {
     pub path: PathBuf,
     pub size: u64,
+}
+
+/// Payload of the `app-icon` event.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct IconUpdate {
+    pub path: PathBuf,
+    pub data_url: String,
 }
 
 /// Result of restoring one history entry.
@@ -265,8 +277,8 @@ pub fn fda_status(ctx: &AppContext) -> FdaStatus {
     full_disk_access(&ctx.env)
 }
 
-/// Validates `path` for "Show in Finder": it must pass the path policy or be
-/// one of the app folders. Returns the path to reveal.
+/// Validates `path` for "Show in Finder": it must pass the path policy,
+/// cleaner policy, user-file policy, system policy, or be one of the app folders.
 pub fn reveal_target(ctx: &AppContext, path: &Path) -> Result<PathBuf, String> {
     if ctx.env.app_dirs.iter().any(|d| d == path) {
         return Ok(path.to_path_buf());
@@ -274,7 +286,136 @@ pub fn reveal_target(ctx: &AppContext, path: &Path) -> Result<PathBuf, String> {
     ctx.policy
         .check(path)
         .or_else(|_| ctx.cleaner_policy.check(path))
+        .or_else(|_| ctx.user_file_policy.check(path))
+        .or_else(|_| ctx.user_file_policy.check_browse_dir(path))
+        .or_else(|_| ctx.system_policy.check(path))
         .map_err(|e| e.to_string())
+}
+
+pub fn disk_usage(ctx: &AppContext) -> Option<DiskUsage> {
+    core_disk_usage(&ctx.env.home)
+}
+
+/// Extracts real macOS icons for `apps` using a shared cache and emits each as it is ready.
+pub fn app_icons(
+    apps: &[AppInfo],
+    cache: &Mutex<HashMap<PathBuf, Option<String>>>,
+    cancel: &AtomicBool,
+    emit: &mut dyn FnMut(IconUpdate),
+) {
+    for app in apps {
+        if cancel.load(Ordering::Relaxed) {
+            return;
+        }
+        let cached = lock(cache).get(&app.path).cloned();
+        let data_url = match cached {
+            Some(entry) => entry,
+            None => {
+                let extracted = app_icon_data_url(&app.path);
+                lock(cache).insert(app.path.clone(), extracted.clone());
+                extracted
+            }
+        };
+        if let Some(data_url) = data_url {
+            emit(IconUpdate {
+                path: app.path.clone(),
+                data_url,
+            });
+        }
+    }
+}
+
+// ---- storage (large files & space lens) ------------------------------------
+
+pub fn scan_large_files(
+    ctx: &AppContext,
+    min_size_mb: u64,
+    cancel: &AtomicBool,
+    progress: &mut dyn FnMut(ScanProgress),
+) -> Result<LargeFilesScan, String> {
+    let min_bytes = min_size_mb.max(1).saturating_mul(1_000_000);
+    let scan = core_scan_large_files(&ctx.env, &ctx.user_file_policy, min_bytes, cancel, progress);
+    if cancel.load(Ordering::Relaxed) {
+        return Err(CANCELLED.into());
+    }
+    Ok(scan)
+}
+
+pub fn trash_large_files(
+    ctx: &AppContext,
+    scan: &LargeFilesScan,
+    selected: &[PathBuf],
+    progress: &mut dyn FnMut(Progress),
+) -> Result<RemovalReport, String> {
+    let known: HashSet<&Path> = scan.files.iter().map(|f| f.path.as_path()).collect();
+    let valid: Vec<PathBuf> = selected
+        .iter()
+        .filter(|p| known.contains(p.as_path()))
+        .cloned()
+        .collect();
+    if valid.is_empty() {
+        return Err(NOTHING_SELECTED.into());
+    }
+    ctx.log.record("trash-large-files", &ctx.env.home);
+    let undo = UndoLog::for_env(&ctx.env);
+    Ok(trash_user_files(
+        &ctx.user_file_policy,
+        &*ctx.trasher,
+        &undo,
+        &valid,
+        progress,
+    ))
+}
+
+pub fn scan_space_lens(
+    ctx: &AppContext,
+    dir: Option<&Path>,
+    cancel: &AtomicBool,
+) -> Result<SpaceLensScan, String> {
+    let scan = core_scan_space_lens(&ctx.env, &ctx.user_file_policy, dir, cancel)?;
+    if cancel.load(Ordering::Relaxed) {
+        return Err(CANCELLED.into());
+    }
+    Ok(scan)
+}
+
+pub fn trash_space_entries(
+    ctx: &AppContext,
+    paths: &[PathBuf],
+    progress: &mut dyn FnMut(Progress),
+) -> Result<RemovalReport, String> {
+    if paths.is_empty() {
+        return Err(NOTHING_SELECTED.into());
+    }
+    ctx.log.record("trash-space-entries", &ctx.env.home);
+    let undo = UndoLog::for_env(&ctx.env);
+    Ok(trash_user_files(
+        &ctx.user_file_policy,
+        &*ctx.trasher,
+        &undo,
+        paths,
+        progress,
+    ))
+}
+
+// ---- startup & background items --------------------------------------------
+
+pub fn scan_startup_items(ctx: &AppContext) -> StartupScan {
+    core_scan_startup_items(&ctx.env, &*ctx.runner, &ctx.installed_apps())
+}
+
+pub fn set_startup_enabled(
+    ctx: &AppContext,
+    path: &Path,
+    enable: bool,
+) -> Result<StepResult, String> {
+    ctx.log.record(if enable { "startup-enable" } else { "startup-disable" }, path);
+    core_set_startup_enabled(&ctx.env, &ctx.policy, &*ctx.runner, path, enable)
+}
+
+pub fn remove_startup_item(ctx: &AppContext, path: &Path) -> Result<RemovalReport, String> {
+    ctx.log.record("startup-remove", path);
+    core_remove_startup_item(&ctx.env, &ctx.policy, &*ctx.runner, &*ctx.trasher, path)
 }
 
 pub fn get_settings(ctx: &AppContext) -> Settings {
@@ -551,9 +692,18 @@ pub mod wrappers {
         let apps = blocking(move || super::list_apps(&read(&ctx))).await?;
         let cancel = state.sizes_cancel.renew();
         let for_sizes = apps.clone();
+        let app_for_sizes = app.clone();
         tauri::async_runtime::spawn_blocking(move || {
             app_sizes(&for_sizes, &cancel, &mut |update| {
-                let _ = app.emit("app-sizes", update);
+                let _ = app_for_sizes.emit("app-sizes", update);
+            });
+        });
+        let icon_cancel = state.icons_cancel.renew();
+        let for_icons = apps.clone();
+        let icon_cache = state.icon_cache.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            app_icons(&for_icons, &icon_cache, &icon_cancel, &mut |update| {
+                let _ = app.emit("app-icon", update);
             });
         });
         Ok(apps)
@@ -831,5 +981,95 @@ pub mod wrappers {
     #[tauri::command]
     pub fn take_pending_open(state: State<'_, AppState>) -> Option<PathBuf> {
         lock(&state.pending_open).take()
+    }
+
+    #[tauri::command]
+    pub async fn disk_usage(state: State<'_, AppState>) -> Result<Option<DiskUsage>, String> {
+        let ctx = state.ctx.clone();
+        blocking(move || super::disk_usage(&read(&ctx))).await
+    }
+
+    #[tauri::command]
+    pub async fn scan_large_files(
+        app: AppHandle,
+        state: State<'_, AppState>,
+        min_size_mb: u64,
+    ) -> Result<LargeFilesScan, String> {
+        let ctx = state.ctx.clone();
+        let cancel = state.large_files_cancel.renew();
+        let scan = blocking(move || {
+            super::scan_large_files(&read(&ctx), min_size_mb, &cancel, &mut |p| {
+                let _ = app.emit("scan-progress", p);
+            })
+        })
+        .await??;
+        *lock(&state.large_files_scan) = Some(scan.clone());
+        Ok(scan)
+    }
+
+    #[tauri::command]
+    pub async fn trash_large_files(
+        app: AppHandle,
+        state: State<'_, AppState>,
+        paths: Vec<PathBuf>,
+    ) -> Result<RemovalReport, String> {
+        let scan = lock(&state.large_files_scan).clone().ok_or(NO_SCAN)?;
+        let ctx = state.ctx.clone();
+        blocking(move || {
+            super::trash_large_files(&read(&ctx), &scan, &paths, &mut |p| {
+                let _ = app.emit("large-files-progress", p);
+            })
+        })
+        .await?
+    }
+
+    #[tauri::command]
+    pub async fn scan_space_lens(
+        state: State<'_, AppState>,
+        dir: Option<PathBuf>,
+    ) -> Result<SpaceLensScan, String> {
+        let ctx = state.ctx.clone();
+        let cancel = state.space_lens_cancel.renew();
+        blocking(move || super::scan_space_lens(&read(&ctx), dir.as_deref(), &cancel)).await?
+    }
+
+    #[tauri::command]
+    pub async fn trash_space_entries(
+        app: AppHandle,
+        state: State<'_, AppState>,
+        paths: Vec<PathBuf>,
+    ) -> Result<RemovalReport, String> {
+        let ctx = state.ctx.clone();
+        blocking(move || {
+            super::trash_space_entries(&read(&ctx), &paths, &mut |p| {
+                let _ = app.emit("space-lens-progress", p);
+            })
+        })
+        .await?
+    }
+
+    #[tauri::command]
+    pub async fn scan_startup_items(state: State<'_, AppState>) -> Result<StartupScan, String> {
+        let ctx = state.ctx.clone();
+        blocking(move || super::scan_startup_items(&read(&ctx))).await
+    }
+
+    #[tauri::command]
+    pub async fn set_startup_enabled(
+        state: State<'_, AppState>,
+        path: PathBuf,
+        enable: bool,
+    ) -> Result<StepResult, String> {
+        let ctx = state.ctx.clone();
+        blocking(move || super::set_startup_enabled(&read(&ctx), &path, enable)).await?
+    }
+
+    #[tauri::command]
+    pub async fn remove_startup_item(
+        state: State<'_, AppState>,
+        path: PathBuf,
+    ) -> Result<RemovalReport, String> {
+        let ctx = state.ctx.clone();
+        blocking(move || super::remove_startup_item(&read(&ctx), &path)).await?
     }
 }

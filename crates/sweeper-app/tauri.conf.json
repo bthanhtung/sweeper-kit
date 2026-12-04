@@ -11,10 +11,12 @@
       {
         "label": "main",
         "title": "Sweeper Kit",
-        "width": 1120,
-        "height": 740,
-        "minWidth": 880,
-        "minHeight": 540
+        "titleBarStyle": "Overlay",
+        "hiddenTitle": true,
+        "width": 1160,
+        "height": 760,
+        "minWidth": 900,
+        "minHeight": 560
       }
     ],
     "security": {

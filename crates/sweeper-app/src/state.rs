@@ -1,5 +1,6 @@
 //! Application context, persisted settings and shared Tauri state.
 
+use std::collections::HashMap;
 use std::fs;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -9,9 +10,9 @@ use std::sync::{Arc, Mutex, MutexGuard, RwLock};
 use serde::{Deserialize, Serialize};
 use sweeper_core::{
     cleaner_roots, is_valid_bundle_id, ActionLog, AppInfo, CleanOptions, CleanRules, CleanScan,
-    CommandRunner, Env, OrphanRules, OrphanScan, PathPolicy, Processes, RealProcesses, RealRunner,
-    RealSpotlight, RealToolLocator, RealTrasher, RuleSet, Spotlight, SystemPolicy, ToolLocator,
-    Trasher,
+    CommandRunner, Env, LargeFilesScan, OrphanRules, OrphanScan, PathPolicy, Processes,
+    RealProcesses, RealRunner, RealSpotlight, RealToolLocator, RealTrasher, RuleSet, Spotlight,
+    SystemPolicy, ToolLocator, Trasher, UserFilePolicy,
 };
 
 const SETTINGS_FILE: &str = "settings.json";
@@ -86,6 +87,8 @@ pub struct AppContext {
     /// Policy for system-scope items (`/Library`, `/Applications`), applied
     /// before anything is handed to the privileged helper.
     pub system_policy: SystemPolicy,
+    /// Policy for explicit user-file removals (Large & Old Files, Space Lens).
+    pub user_file_policy: UserFilePolicy,
     /// The bundled `sweeper-helper`, when it exists as a regular file.
     /// Without it administrator operations are disabled.
     pub helper: Option<PathBuf>,
@@ -124,6 +127,7 @@ impl AppContext {
             policy: PathPolicy::new(&env, &[]),
             cleaner_policy: PathPolicy::new(&env, &[]),
             system_policy: SystemPolicy::new(&env, &[]),
+            user_file_policy: UserFilePolicy::new(&env, &[]),
             helper: None,
             clean_rules,
             tools: Box::new(RealToolLocator),
@@ -187,6 +191,7 @@ impl AppContext {
         self.env.app_dirs = dirs;
         self.policy = PathPolicy::new(&self.env, &settings.protected);
         self.system_policy = SystemPolicy::new(&self.env, &settings.protected);
+        self.user_file_policy = UserFilePolicy::new(&self.env, &settings.protected);
         self.cleaner_policy = PathPolicy::new(&self.env, &settings.protected)
             .with_extra_roots(&cleaner_roots(&self.env, &self.clean_rules));
         self.settings = settings;
@@ -380,12 +385,18 @@ pub struct AppState {
     pub ctx: Arc<RwLock<AppContext>>,
     pub scan_cancel: CancelSlot,
     pub sizes_cancel: CancelSlot,
+    pub icons_cancel: CancelSlot,
+    pub icon_cache: Arc<Mutex<HashMap<PathBuf, Option<String>>>>,
     pub clean_cancel: CancelSlot,
     /// Last cleaner scan; plans are always rebuilt from it, never from the UI.
     pub clean_scan: Mutex<Option<CleanScan>>,
     pub leftovers_cancel: CancelSlot,
     /// Last leftover scan; plans are always rebuilt from it, never from the UI.
     pub leftover_scan: Mutex<Option<OrphanScan>>,
+    pub large_files_cancel: CancelSlot,
+    /// Last large-files scan; only paths present in it may be trashed from that view.
+    pub large_files_scan: Mutex<Option<LargeFilesScan>>,
+    pub space_lens_cancel: CancelSlot,
     /// An app opened before the UI was ready to listen for `open-app`.
     pub pending_open: Mutex<Option<PathBuf>>,
 }
@@ -396,10 +407,15 @@ impl AppState {
             ctx: Arc::new(RwLock::new(ctx)),
             scan_cancel: CancelSlot::default(),
             sizes_cancel: CancelSlot::default(),
+            icons_cancel: CancelSlot::default(),
+            icon_cache: Arc::new(Mutex::new(HashMap::new())),
             clean_cancel: CancelSlot::default(),
             clean_scan: Mutex::new(None),
             leftovers_cancel: CancelSlot::default(),
             leftover_scan: Mutex::new(None),
+            large_files_cancel: CancelSlot::default(),
+            large_files_scan: Mutex::new(None),
+            space_lens_cancel: CancelSlot::default(),
             pending_open: Mutex::new(None),
         }
     }

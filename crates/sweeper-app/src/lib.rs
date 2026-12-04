@@ -76,6 +76,14 @@ pub fn run() {
             cmd::removed_apps,
             cmd::forget_removed_app,
             cmd::take_pending_open,
+            cmd::disk_usage,
+            cmd::scan_large_files,
+            cmd::trash_large_files,
+            cmd::scan_space_lens,
+            cmd::trash_space_entries,
+            cmd::scan_startup_items,
+            cmd::set_startup_enabled,
+            cmd::remove_startup_item,
         ])
         .build(tauri::generate_context!())
         .expect("failed to build the Sweeper Kit application");
