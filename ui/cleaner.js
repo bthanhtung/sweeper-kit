@@ -3,7 +3,7 @@
 
 import { $, h, clear, showError, announce } from './dom.js';
 import { invoke, CANCELLED } from './api.js';
-import { ACTION_COMMAND, formatBytes, plural } from './format.js';
+import { ACTION_COMMAND, compactPath, formatBytes, plural } from './format.js';
 import { startClean } from './clean_sheet.js';
 import { state } from './state.js';
 
@@ -35,27 +35,37 @@ export async function refreshCleanerWarning() {
   }
 }
 
+/** Applies a scan result (used both by Cleaner and Smart Scan). */
+export function applyCleanerScan(scan) {
+  clean.scan = scan;
+  clean.selected = new Set(
+    scan.categories.flatMap(entriesOf).filter((e) => e.checked && !e.refused).map((e) => e.id),
+  );
+  clean.lastSummary = null;
+}
+
 /** Runs a scan; a newer scan makes this one's result irrelevant. */
 export async function startScan() {
-  if (clean.scanning) return;
+  if (clean.scanning) return null;
   const token = ++clean.token;
   clean.scanning = true;
+  clean.lastSummary = null;
   render();
   announce('Scanning for files that can be cleaned…');
   try {
     await refreshCleanerWarning();
     const scan = await invoke('scan_cleaner');
-    if (token !== clean.token) return;
-    clean.scan = scan;
-    clean.selected = new Set(
-      scan.categories.flatMap(entriesOf).filter((e) => e.checked && !e.refused).map((e) => e.id),
-    );
+    if (token !== clean.token) return null;
+    applyCleanerScan(scan);
     const found = allEntries().length;
     announce(`Scan finished: ${plural(found, 'item')}, ${formatBytes(scan.total_size)}.`);
+    document.dispatchEvent(new CustomEvent('pills-changed'));
+    return scan;
   } catch (e) {
-    if (token !== clean.token || String(e) === CANCELLED) return;
+    if (token !== clean.token || String(e) === CANCELLED) return null;
     clean.scan = null;
     showError(String(e));
+    return null;
   } finally {
     if (token === clean.token) {
       clean.scanning = false;
@@ -65,13 +75,21 @@ export async function startScan() {
   }
 }
 
-/** After a clean the stored scan is gone; ask for a new one. */
-function afterClean() {
+/** After a clean the stored scan is gone; show a summary card and refresh disk space. */
+function afterClean(summary) {
   clean.scan = null;
   clean.selected = new Set();
   clean.token += 1;
   clean.scanning = false;
+  if (summary && (summary.freed > 0 || summary.count > 0)) {
+    clean.lastSummary = {
+      headline: `Freed ${formatBytes(summary.freed)}`,
+      detail: `${plural(summary.count, 'item')} ${summary.trashed ? 'moved to Trash' : 'cleaned'}.`,
+    };
+  }
   render();
+  document.dispatchEvent(new CustomEvent('disk-changed'));
+  document.dispatchEvent(new CustomEvent('pills-changed'));
   $('#clean-scan')?.focus();
 }
 
@@ -124,7 +142,7 @@ function entryView(entry) {
       {},
       h('div', { class: 'name' }, entry.title),
       entry.path
-        ? h('div', { class: 'path' }, entry.path)
+        ? h('div', { class: 'path', title: entry.path }, compactPath(entry.path))
         : h('code', { class: 'path command' }, ACTION_COMMAND[entry.action] ?? entry.action),
       entry.mode === 'delete_only' &&
         h('span', { class: 'badge danger' }, 'Deleted permanently'),
@@ -213,11 +231,34 @@ function body() {
     );
   }
   if (!clean.scan) {
-    return h(
-      'p',
-      { class: 'detail-empty' },
-      'Scan to find caches, logs and other files that can be regenerated. Nothing is removed until you confirm.',
-    );
+    return [
+      clean.lastSummary &&
+        h(
+          'div',
+          { class: 'summary-card' },
+          h('div', { class: 'summary-icon', 'aria-hidden': 'true' }, '✓'),
+          h(
+            'div',
+            { class: 'summary-copy' },
+            h('strong', {}, clean.lastSummary.headline),
+            h('span', {}, clean.lastSummary.detail),
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'btn compact',
+              onclick: () => document.dispatchEvent(new CustomEvent('show-view', { detail: 'history' })),
+            },
+            'View History',
+          ),
+        ),
+      h(
+        'p',
+        { class: 'detail-empty' },
+        'Scan to find caches, logs, editor/dev caches and old downloads. Nothing is removed until you confirm.',
+      ),
+    ];
   }
   const { categories, inaccessible } = clean.scan;
   return [

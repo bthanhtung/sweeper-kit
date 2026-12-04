@@ -3,7 +3,7 @@
 
 import { $, h, clear, showError, announce } from './dom.js';
 import { invoke, CANCELLED } from './api.js';
-import { CATEGORY_LABEL, basename, formatBytes, plural } from './format.js';
+import { CATEGORY_LABEL, basename, compactPath, formatBytes, plural } from './format.js';
 import { startRemove } from './leftovers_sheet.js';
 import { state } from './state.js';
 
@@ -52,21 +52,25 @@ export function applyScan(scan) {
 
 /** Runs a scan; a newer scan makes this one's result irrelevant. */
 export async function startScan() {
-  if (left.scanning) return;
+  if (left.scanning) return null;
   const token = ++left.token;
   left.scanning = true;
+  left.lastSummary = null;
   render();
   announce('Scanning for leftovers…');
   try {
     await refreshLeftoversWarning();
     const scan = await invoke('scan_leftovers');
-    if (token !== left.token) return;
+    if (token !== left.token) return null;
     applyScan(scan);
     announce(`Scan finished: ${plural(scan.groups.length, 'group')}, ${formatBytes(scan.total_size)}.`);
+    document.dispatchEvent(new CustomEvent('pills-changed'));
+    return scan;
   } catch (e) {
-    if (token !== left.token || String(e) === CANCELLED) return;
+    if (token !== left.token || String(e) === CANCELLED) return null;
     left.scan = null;
     showError(String(e));
+    return null;
   } finally {
     if (token === left.token) {
       left.scanning = false;
@@ -77,7 +81,7 @@ export async function startScan() {
 }
 
 /** After a removal the sheet hands over the fresh scan it made. */
-function afterRemove(scan) {
+function afterRemove(scan, summary) {
   left.token += 1;
   left.scanning = false;
   if (scan) applyScan(scan);
@@ -85,7 +89,15 @@ function afterRemove(scan) {
     left.scan = null;
     left.selected = new Set();
   }
+  if (summary && summary.count > 0) {
+    left.lastSummary = {
+      headline: `Freed ${formatBytes(summary.freed)}`,
+      detail: `${plural(summary.count, 'leftover item')} ${summary.trashed ? 'moved to Trash' : 'removed'}.`,
+    };
+  }
   render();
+  document.dispatchEvent(new CustomEvent('disk-changed'));
+  document.dispatchEvent(new CustomEvent('pills-changed'));
   $('#leftovers-scan')?.focus();
 }
 
@@ -153,7 +165,7 @@ function itemView(item) {
       'div',
       {},
       h('div', { class: 'name' }, basename(item.path)),
-      h('div', { class: 'path' }, item.path),
+      h('div', { class: 'path', title: item.path }, compactPath(item.path)),
       h('div', { class: 'reason' }, `${CATEGORY_LABEL[item.category] ?? item.category} · ${item.reason}`),
       refused && h('div', { class: 'reason refusal' }, item.refused),
     ),
@@ -245,6 +257,27 @@ function body() {
   }
   const { inaccessible } = left.scan;
   return [
+    left.lastSummary &&
+      h(
+        'div',
+        { class: 'summary-card' },
+        h('div', { class: 'summary-icon', 'aria-hidden': 'true' }, '✓'),
+        h(
+          'div',
+          { class: 'summary-copy' },
+          h('strong', {}, left.lastSummary.headline),
+          h('span', {}, left.lastSummary.detail),
+        ),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'btn compact',
+            onclick: () => document.dispatchEvent(new CustomEvent('show-view', { detail: 'history' })),
+          },
+          'View History',
+        ),
+      ),
     left.warning && h('div', { class: 'notice', role: 'status' }, left.warning),
     inaccessible.length > 0 &&
       h(

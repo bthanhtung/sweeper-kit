@@ -4,8 +4,18 @@ export const state = {
   apps: [],
   /** path -> bytes, filled in by `app-sizes` events. */
   sizes: new Map(),
+  /** path -> PNG data URL, filled in by `app-icon` events. */
+  icons: new Map(),
+  /** Volume storage info from `disk_usage`. */
+  disk: null,
   query: '',
   sort: 'name',
+  /** Uninstaller filter: 'all' | 'unused' | 'homebrew' | 'app_store' | 'other'. */
+  filter: 'all',
+  hideApple: false,
+  /** Multi-select batch uninstall mode in the Uninstaller list. */
+  multiMode: false,
+  multiSelected: new Set(),
   /** Path of the highlighted app. */
   selected: null,
   /** The app shown in the detail pane (a one-off dropped app is not in `apps`). */
@@ -18,6 +28,8 @@ export const state = {
   receipts: [],
   /** Receipt package ids the user chose to forget; the server re-checks them. */
   forgetReceipts: new Set(),
+  /** Optional summary card shown in Uninstaller after a removal. */
+  lastUninstallSummary: null,
   settings: {
     extra_app_folders: [],
     protected: [],
@@ -28,29 +40,68 @@ export const state = {
   /** Cleaner view: the last scan and what is ticked/expanded. */
   clean: {
     scan: null,
-    /** Entry ids to clean; the server rebuilds the plan from these alone. */
     selected: new Set(),
     expanded: new Set(),
     scanning: false,
     token: 0,
     warning: null,
+    lastSummary: null,
   },
   /** Leftovers view: the last scan and what is ticked/expanded. */
   leftovers: {
     scan: null,
-    /** Item paths to remove; the server only accepts paths from its own scan. */
     selected: new Set(),
-    /** Group keys whose item list is open. */
     expanded: new Set(),
     scanning: false,
     token: 0,
     warning: null,
+    lastSummary: null,
+  },
+  /** Large & Old Files view. */
+  large: {
+    scan: null,
+    minSizeMb: 50,
+    kindFilter: 'all',
+    sort: 'size',
+    query: '',
+    selected: new Set(),
+    scanning: false,
+    progress: null,
+    token: 0,
+    lastSummary: null,
+  },
+  /** Space Lens folder drill-down view. */
+  space: {
+    scan: null,
+    selected: new Set(),
+    loading: false,
+    token: 0,
+    lastSummary: null,
+  },
+  /** Background & Startup Items view. */
+  startup: {
+    scan: null,
+    filter: 'all',
+    loading: false,
+    busyPath: null,
+    token: 0,
+  },
+  /** Smart Scan overview. */
+  smart: {
+    scanning: false,
+    ran: false,
+    steps: {
+      cleaner: 'idle',
+      leftovers: 'idle',
+      large: 'idle',
+      startup: 'idle',
+    },
+    lastSummary: null,
   },
   /** History view: Trash batches, newest first. */
   history: {
     batches: [],
     loaded: false,
-    /** Entry ids ticked for restore. */
     selected: new Set(),
     expanded: new Set(),
     token: 0,

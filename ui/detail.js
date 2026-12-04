@@ -1,14 +1,16 @@
-// Detail pane: scan result, presets, per-item selection and actions.
+// Detail pane: scan result, presets (including Reset App), per-item selection and actions.
 
 import { $, h, clear, showError } from './dom.js';
 import { invoke } from './api.js';
 import {
-  CATEGORY_LABEL, SOURCE_LABEL, basename, formatBytes, formatDate, plural,
+  CATEGORY_LABEL, SOURCE_LABEL, basename, compactPath, formatBytes, formatDate,
+  isUnusedApp, plural,
 } from './format.js';
 import { appIcon } from './list.js';
-import { state } from './state.js';
+import { sizeOf, state } from './state.js';
 
 const PRESETS = [
+  ['ResetApp', 'Reset app'],
   ['AppOnly', 'App only'],
   ['AppAndCaches', 'App + caches'],
   ['Everything', 'Everything'],
@@ -18,27 +20,81 @@ let handlers = { onUninstall: () => {}, onBrewZap: () => {} };
 
 export function initDetail(actions) {
   handlers = actions;
-  showPlaceholder('Select an app to see what it leaves behind.');
+  showPlaceholder();
 }
 
 export function showPlaceholder(message) {
-  clear($('#detail'));
-  $('#detail').append(h('p', { class: 'detail-empty' }, message));
+  const detail = $('#detail');
+  clear(detail);
+  if (message) {
+    detail.append(h('p', { class: 'detail-empty' }, message));
+    return;
+  }
+  const apps = state.apps;
+  const nonApple = apps.filter((a) => !a.is_apple);
+  const unused = nonApple.filter(isUnusedApp);
+  const totalBytes = apps.reduce((sum, a) => sum + (sizeOf(a) ?? 0), 0);
+  const summary = state.lastUninstallSummary;
+
+  const box = h(
+    'div',
+    { class: 'uninstaller-overview' },
+    summary &&
+      h(
+        'div',
+        { class: 'summary-card' },
+        h('div', { class: 'summary-icon', 'aria-hidden': 'true' }, '✓'),
+        h(
+          'div',
+          { class: 'summary-copy' },
+          h('strong', {}, summary.headline),
+          h('span', {}, summary.detail),
+        ),
+      ),
+    h('h3', {}, 'Select an app to inspect'),
+    h(
+      'p',
+      {},
+      'Pick an app on the left—or drop any .app bundle onto this window—to inspect its caches, preferences, background items and installer receipts.',
+    ),
+    apps.length > 0 &&
+      h(
+        'div',
+        { class: 'stat-row' },
+        h(
+          'div',
+          { class: 'stat-box' },
+          h('strong', {}, String(apps.length)),
+          h('span', {}, `Installed apps (${unused.length} unused)`),
+        ),
+        h(
+          'div',
+          { class: 'stat-box' },
+          h('strong', {}, totalBytes > 0 ? formatBytes(totalBytes) : 'Sizing…'),
+          h('span', {}, 'App bundles total'),
+        ),
+      ),
+  );
+  detail.append(box);
 }
 
 export function showLoading(name) {
-  showPlaceholder(`Scanning ${name}…`);
+  const detail = $('#detail');
+  clear(detail);
+  detail.append(
+    h(
+      'div',
+      { class: 'detail-empty' },
+      h('progress', { 'aria-label': `Scanning ${name}` }),
+      h('p', {}, `Scanning ${name}…`),
+    ),
+  );
 }
 
 const ADMIN_BADGE = 'Needs administrator password';
 const ADMIN_UNAVAILABLE =
   'Administrator tools are not available in this build, so this item cannot be removed.';
 
-/**
- * Groups shown in the pane: scan groups, a "System" group for leftovers that
- * need administrator access (a bundle that does stays in its own group), then
- * other copies.
- */
 function groupsOf(scan) {
   const groups = [];
   const system = [];
@@ -53,7 +109,6 @@ function groupsOf(scan) {
   return groups;
 }
 
-/** Without the helper, administrator items cannot be removed, so none stays checked. */
 function enforceAdminAvailability(scan) {
   if (state.adminAvailable) return;
   for (const item of allItems(scan)) {
@@ -61,7 +116,6 @@ function enforceAdminAvailability(scan) {
   }
 }
 
-/** Re-renders keeping the scroll position and focus (receipts arrived or were ticked). */
 export function refreshDetail() {
   const top = $('.detail-scroll')?.scrollTop ?? 0;
   const key = document.activeElement?.getAttribute?.('data-key');
@@ -75,14 +129,19 @@ const allItems = (scan) => groupsOf(scan).flatMap((g) => g.items);
 
 export function selectedTotals() {
   const picked = allItems(state.scan).filter((i) => i.checked && !i.refused);
-  return { count: picked.length, size: picked.reduce((sum, i) => sum + i.size, 0) };
+  const includesBundle = picked.some((i) => i.category === 'app_bundle');
+  return {
+    count: picked.length,
+    size: picked.reduce((sum, i) => sum + i.size, 0),
+    isResetOnly: picked.length > 0 && !includesBundle,
+  };
 }
 
 export function renderDetail() {
   const scan = state.scan;
   const detail = $('#detail');
   clear(detail);
-  if (!scan) return showPlaceholder('Select an app to see what it leaves behind.');
+  if (!scan) return showPlaceholder();
   enforceAdminAvailability(scan);
   const { app } = scan;
 
@@ -97,11 +156,12 @@ export function renderDetail() {
         {},
         h('h2', {}, app.name),
         h('div', { class: 'sub' }, `${app.version ? `Version ${app.version} · ` : ''}${app.bundle_id}`),
-        h('div', { class: 'sub' }, `${app.path} · Last opened: ${formatDate(app.last_opened)}`),
+        h('div', { class: 'sub' }, `${compactPath(app.path)} · Last opened: ${formatDate(app.last_opened)}`),
         h(
           'div',
           { class: 'badges' },
           h('span', { class: 'badge' }, SOURCE_LABEL[app.source.kind]),
+          h('span', { class: 'badge accent' }, `Total ${formatBytes(scan.total_size)}`),
           app.is_apple && h('span', { class: 'badge readonly' }, 'Read-only'),
         ),
       ),
@@ -145,14 +205,14 @@ function inaccessibleNotice(list) {
     h(
       'ul',
       {},
-      list.map(([path, why]) => h('li', {}, `${path}: ${why}`)),
+      list.map(([path, why]) => h('li', {}, `${compactPath(path)}: ${why}`)),
     ),
     h('div', { class: 'dim' }, 'Grant Full Disk Access in System Settings to include them.'),
   );
 }
 
 function presetBar() {
-  const bar = h('div', { class: 'presets' }, h('span', { class: 'dim', id: 'preset-label' }, 'Select'));
+  const bar = h('div', { class: 'presets' }, h('span', { class: 'dim', id: 'preset-label' }, 'Mode'));
   const group = h('div', { class: 'segmented', role: 'radiogroup', 'aria-labelledby': 'preset-label' });
   for (const [value, label] of PRESETS) {
     group.append(
@@ -169,6 +229,9 @@ function presetBar() {
     );
   }
   bar.append(group);
+  if (state.preset === 'ResetApp') {
+    bar.append(h('span', { class: 'dim' }, 'Keeps the app installed; clears preferences, caches & data.'));
+  }
   return bar;
 }
 
@@ -182,7 +245,6 @@ async function applyPreset(preset) {
   }
 }
 
-/** Installer receipts; forgetting one is opt-in and needs the administrator password. */
 function receiptsView() {
   const unavailable = !state.adminAvailable;
   return h(
@@ -292,7 +354,7 @@ function itemView(item) {
       'div',
       {},
       h('div', { class: 'name' }, name),
-      h('div', { class: 'path' }, item.path),
+      h('div', { class: 'path', title: item.path }, compactPath(item.path)),
       h('div', { class: 'reason' }, item.refused ?? item.reason),
       item.requires_admin && !item.refused && h(
         'span',
@@ -326,7 +388,6 @@ async function revealInFinder(path) {
   }
 }
 
-/** Manual changes leave the presets, so none stays highlighted. */
 function selectionChanged() {
   state.preset = null;
   const top = $('.detail-scroll')?.scrollTop ?? 0;
@@ -337,18 +398,18 @@ function selectionChanged() {
 }
 
 function actionBar() {
-  const { count, size } = selectedTotals();
+  const { count, size, isResetOnly } = selectedTotals();
   const app = state.scan.app;
   const button = h(
     'button',
     {
       type: 'button',
-      class: 'btn danger',
+      class: isResetOnly ? 'btn primary' : 'btn danger',
       id: 'uninstall',
       disabled: count === 0 || app.is_apple,
       onclick: () => handlers.onUninstall(),
     },
-    'Uninstall…',
+    isResetOnly ? 'Reset app…' : 'Uninstall…',
   );
   const summary = app.is_apple
     ? 'Apple apps are read-only.'

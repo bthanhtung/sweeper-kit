@@ -97,7 +97,7 @@ function reportSheet(report, remaining, scan, onDone) {
   const trashed = removed.some((r) => r.trash_location);
   const done = () => {
     close();
-    onDone(scan);
+    onDone(scan, { freed: size, count: removed.length, trashed });
   };
   announce(`Removal finished. ${plural(removed.length, 'item')} removed.`);
   show(

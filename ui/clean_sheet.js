@@ -125,7 +125,11 @@ function reportSheet(report, onDone) {
   const trashed = removed.some((r) => r.trash_location);
   const done = () => {
     close();
-    onDone();
+    onDone({
+      freed,
+      count: removed.length,
+      trashed,
+    });
   };
   announce(`Cleaning finished. ${formatBytes(freed)} freed, ${plural(removed.length, 'item')} removed.`);
   show(
@@ -141,7 +145,24 @@ function reportSheet(report, onDone) {
           warnings.map((w) => stepRow(false, w)),
         ),
       trashed &&
-        h('p', { class: 'dim' }, 'Items moved to the Trash can be restored from the Trash.'),
+        h(
+          'p',
+          { class: 'dim' },
+          'Items moved to the Trash can be restored from ',
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'btn link',
+              onclick: () => {
+                done();
+                document.dispatchEvent(new CustomEvent('show-view', { detail: 'history' }));
+              },
+            },
+            'History',
+          ),
+          '.',
+        ),
     ),
     foot(button('Done', { kind: 'primary', onclick: done, autofocus: true })),
   );
